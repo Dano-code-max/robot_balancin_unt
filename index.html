@@ -3,103 +3,370 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#1e2430" />
-  <title>BALANCIN UNT</title>
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="stylesheet" href="style.css" />
+  <title>Robot Balancín UNT - Control & Trayectorias</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --purple: #8b5cf6;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 12px; background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; gap: 12px; max-width: 640px; margin-inline: auto;
+    }
+    .card {
+      background: var(--card); border-radius: 14px; padding: 14px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    .header h1 { font-size: 1.05rem; margin: 0; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      background: #334155; color: var(--muted);
+    }
+    .badge.connected { background: rgba(16,185,129,0.2); color: var(--success); }
+    button {
+      border: none; border-radius: 10px; padding: 12px; font-weight: 700; font-size: 0.9rem;
+      color: white; cursor: pointer; transition: transform 0.08s, background-color 0.2s, opacity 0.2s;
+      user-select: none; -webkit-tap-highlight-color: transparent;
+    }
+    button:active { transform: scale(0.96); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-ble { background: var(--primary); width: 100%; margin-top: 10px; }
+    .metrics {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center;
+    }
+    .metric-box { background: #0f172a; padding: 8px; border-radius: 10px; }
+    .metric-label { font-size: 0.72rem; color: var(--muted); }
+    .metric-val { font-size: 1.15rem; font-weight: 800; margin-top: 2px; }
+
+    /* D-Pad Movimiento */
+    .dpad {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px;
+    }
+    .btn-move { background: #334155; padding: 15px 8px; font-size: 0.95rem; }
+    .btn-zero { background: var(--purple); }
+    .btn-run  { background: var(--success); }
+    .btn-stop { background: var(--danger); }
+
+    /* Panel Trayectorias */
+    .traj-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
+    }
+    .traj-title { font-size: 0.9rem; font-weight: 700; color: #e2e8f0; }
+    .traj-status { font-size: 0.78rem; color: var(--muted); }
+    .traj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-rec {
+      background: #2563eb; grid-column: span 2; display: flex; align-items: center;
+      justify-content: center; gap: 8px; font-size: 0.95rem;
+    }
+    .btn-rec.recording {
+      background: #dc2626; animation: pulseRec 1.1s infinite;
+    }
+    @keyframes pulseRec {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+      50% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
+    }
+    .btn-path-back { background: #059669; }
+    .btn-path-fwd  { background: #d97706; }
+
+    /* Gráficas */
+    canvas {
+      width: 100%; height: 115px; background: #090d16; border-radius: 8px; display: block; margin-top: 6px;
+    }
+    .chart-title { font-size: 0.75rem; color: var(--muted); display: flex; justify-content: space-between; margin-top: 6px; }
+    #logBox {
+      background: #090d16; color: #38bdf8; font-family: monospace; font-size: 0.75rem;
+      height: 68px; overflow-y: auto; padding: 8px; border-radius: 8px; margin-top: 6px;
+    }
+  </style>
 </head>
 <body>
-  <main class="app-container">
-    <!-- CABECERA: Título + Estado BT + 2 Botones de Display -->
-    <header class="top-bar">
-      <div class="brand">
-        <h1>BALANCIN UNT</h1>
-        <div class="bt-controls">
-          <button id="btnBt" class="btn-bt">Conectar BT</button>
-          <button id="btnDemo" class="btn-demo" title="Simular datos sin robot">Demo</button>
-        </div>
+
+  <div class="card">
+    <div class="header">
+      <h1>🤖 Robot Balancín UNT</h1>
+      <span id="bleBadge" class="badge">Desconectado</span>
+    </div>
+    <button id="btnConnect" class="btn-ble" onclick="toggleBLE()">Conectar Bluetooth (BLE)</button>
+  </div>
+
+  <div class="card">
+    <div class="metrics">
+      <div class="metric-box">
+        <div class="metric-label">Pitch (°)</div>
+        <div id="valAng" class="metric-val" style="color:#60a5fa;">0.00°</div>
       </div>
-
-      <div class="display-selectors">
-        <!-- Botón 1: Gráficas respecto al tiempo -->
-        <button id="btnViewGraph" class="btn-selector" aria-label="Ver Gráficas" title="Gráficas (Posición - Ángulo - Voltaje)">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <polyline points="3 17 9 11 13 15 21 7"></polyline>
-            <polyline points="17 7 21 7 21 11"></polyline>
-          </svg>
-        </button>
-
-        <!-- Botón 2: Lectura de consola -->
-        <button id="btnViewConsole" class="btn-selector" aria-label="Ver Consola" title="Lectura de Consola">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <polyline points="4 17 10 11 4 5"></polyline>
-            <line x1="12" y1="19" x2="20" y2="19"></line>
-          </svg>
-        </button>
+      <div class="metric-box">
+        <div class="metric-label">Posición (cm)</div>
+        <div id="valPos" class="metric-val" style="color:#34d399;">0.0 cm</div>
       </div>
-    </header>
-
-    <!-- DISPLAY CENTRAL: Fondo blanco, letras negras, vacío al iniciar -->
-    <section class="display-screen" id="displayScreen">
-      <!-- Estado inicial vacío -->
-      <div id="viewEmpty" class="view-panel active"></div>
-
-      <!-- Vista 1: Gráficas en tiempo real con auto-rango -->
-      <div id="viewGraph" class="view-panel">
-        <div class="chart-box">
-          <div class="chart-header">
-            <span class="chart-label">Ángulo Pitch [°]: <strong id="valAng">0.00</strong></span>
-            <span class="chart-range" id="rangeAng"></span>
-          </div>
-          <canvas id="canvasAng"></canvas>
-        </div>
-
-        <div class="chart-box">
-          <div class="chart-header">
-            <span class="chart-label">Posición [cm]: <strong id="valPos">0.0</strong></span>
-            <span class="chart-range" id="rangePos"></span>
-          </div>
-          <canvas id="canvasPos"></canvas>
-        </div>
-
-        <div class="chart-box">
-          <div class="chart-header">
-            <span class="chart-label">Voltaje [V]: <strong id="valVolt">0.00</strong></span>
-            <span class="chart-range" id="rangeVolt"></span>
-          </div>
-          <canvas id="canvasVolt"></canvas>
-        </div>
+      <div class="metric-box">
+        <div class="metric-label">Voltaje (V)</div>
+        <div id="valVolt" class="metric-val" style="color:#fbbf24;">0.00 V</div>
       </div>
+    </div>
+  </div>
 
-      <!-- Vista 2: Consola serial -->
-      <div id="viewConsole" class="view-panel">
-        <div id="consoleOutput" class="console-log"></div>
-      </div>
-    </section>
+  <!-- CONTROL DE TRAYECTORIAS PID -->
+  <div class="card">
+    <div class="traj-header">
+      <span class="traj-title">📍 Control de Trayectorias (Encoders)</span>
+      <span id="trajStatus" class="traj-status">Sin ruta grabada</span>
+    </div>
+    <div class="traj-grid">
+      <button id="btnRecord" class="btn-rec" onclick="toggleRecord()">
+        <span id="recDot">⏺</span> <span id="recLabel">Grabar Trayectoria</span>
+      </button>
+      <button id="btnPlayBack" class="btn-path-back" onclick="sendCmd('PATH_BACK')" disabled>
+        ↩ Volver por Ruta
+      </button>
+      <button id="btnPlayFwd" class="btn-path-fwd" onclick="sendCmd('PATH_FWD')" disabled>
+        ▶ Repetir Ida
+      </button>
+    </div>
+  </div>
 
-    <!-- CONTROLES INFERIORES: STOP circular + RUN/ZERO + Cruceta triangular -->
-    <footer class="controls-area">
-      <button id="btnStop" class="btn-stop" data-cmd="STOP">STOP</button>
+  <!-- CONTROL MANUAL -->
+  <div class="card">
+    <div class="dpad">
+      <button class="btn-run" onclick="sendCmd('RUN')">RUN</button>
+      <button class="btn-move" onclick="sendCmd('FWD')">▲ FWD</button>
+      <button class="btn-zero" onclick="sendCmd('ZERO')">ZERO / TURBO</button>
 
-      <div class="mid-actions">
-        <button id="btnRun" class="btn-mini btn-run" data-cmd="RUN" title="Reactivar equilibrio">RUN</button>
-        <button id="btnZero" class="btn-mini btn-zero" data-cmd="ZERO" title="Fijar origen (0 cm, 0°)">ZERO</button>
-      </div>
+      <button class="btn-move" onclick="sendCmd('LEFT')">◀ LEFT</button>
+      <button class="btn-move" onclick="sendCmd('BACK')">▼ BACK</button>
+      <button class="btn-move" onclick="sendCmd('RIGHT')">▶ RIGHT</button>
+    </div>
+    <button class="btn-stop" style="width:100%; margin-top:8px;" onclick="sendCmd('STOP')">🛑 STOP EMERGENCIA</button>
+  </div>
 
-      <div class="dpad">
-        <button class="btn-arrow up" data-cmd="FWD" aria-label="Avanzar">▲</button>
-        <button class="btn-arrow left" data-cmd="LEFT" aria-label="Izquierda">◄</button>
-        <button class="btn-arrow right" data-cmd="RIGHT" aria-label="Derecha">►</button>
-        <button class="btn-arrow down" data-cmd="BACK" aria-label="Retroceder">▼</button>
-      </div>
-    </footer>
-  </main>
+  <!-- GRÁFICAS EN TIEMPO REAL -->
+  <div class="card">
+    <div class="chart-title"><span>Ángulo Pitch (°)</span><span id="lblRangeAng">--</span></div>
+    <canvas id="chartAng"></canvas>
 
-  <script src="app.js"></script>
+    <div class="chart-title"><span>Posición Lineal (cm)</span><span id="lblRangePos">--</span></div>
+    <canvas id="chartPos"></canvas>
+
+    <div class="chart-title"><span>Voltaje Motores (V)</span><span>±7.4 V</span></div>
+    <canvas id="chartVolt"></canvas>
+
+    <div id="logBox">Listo para conectar a RobotBalancin_UNT...</div>
+  </div>
+
   <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(console.error);
+    const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    const RX_UUID      = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+    const TX_UUID      = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+
+    let bleDevice = null, rxChar = null, txChar = null;
+    let rxBuffer = "";
+
+    // Estado de trayectoria
+    let isRecording = false;
+    let recordedPoints = 0;
+
+    // Buffers de gráficas (últimos 140 puntos ~ 5.6 segundos a 25 Hz)
+    const MAX_PTS = 140;
+    const histAng = [], histPos = [], histVolt = [];
+
+    function logMsg(msg) {
+      const box = document.getElementById("logBox");
+      box.innerHTML += `<div>${msg}</div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function toggleBLE() {
+      if (bleDevice && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+        return;
+      }
+      try {
+        logMsg("Buscando RobotBalancin_UNT...");
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [{ name: "RobotBalancin_UNT" }],
+          optionalServices: [SERVICE_UUID]
+        });
+        bleDevice.addEventListener("gattserverdisconnected", onDisconnected);
+
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        rxChar = await service.getCharacteristic(RX_UUID);
+        txChar = await service.getCharacteristic(TX_UUID);
+
+        await txChar.startNotifications();
+        txChar.addEventListener("characteristicvaluechanged", handleNotifications);
+
+        document.getElementById("bleBadge").textContent = "Conectado";
+        document.getElementById("bleBadge").classList.add("connected");
+        document.getElementById("btnConnect").textContent = "Desconectar BLE";
+        logMsg("Conectado con éxito.");
+      } catch (err) {
+        logMsg("Error BLE: " + err.message);
+      }
+    }
+
+    function onDisconnected() {
+      document.getElementById("bleBadge").textContent = "Desconectado";
+      document.getElementById("bleBadge").classList.remove("connected");
+      document.getElementById("btnConnect").textContent = "Conectar Bluetooth (BLE)";
+      setRecordUI(false);
+      logMsg("Desconectado del robot.");
+    }
+
+    async function sendCmd(cmd) {
+      if (!rxChar) {
+        logMsg("No conectado: " + cmd);
+        return;
+      }
+      try {
+        const encoder = new TextEncoder();
+        await rxChar.writeValueWithoutResponse(encoder.encode(cmd + "\n"));
+      } catch (e) {
+        logMsg("Error envío: " + e.message);
+      }
+    }
+
+    function toggleRecord() {
+      if (!isRecording) {
+        sendCmd("REC_START");
+        setRecordUI(true);
+      } else {
+        sendCmd("REC_STOP");
+        setRecordUI(false);
+      }
+    }
+
+    function setRecordUI(recording) {
+      isRecording = recording;
+      const btn = document.getElementById("btnRecord");
+      const lbl = document.getElementById("recLabel");
+      const dot = document.getElementById("recDot");
+      if (recording) {
+        btn.classList.add("recording");
+        dot.textContent = "⏹";
+        lbl.textContent = "Detener Grabación (Grabando...)";
+        document.getElementById("btnPlayBack").disabled = true;
+        document.getElementById("btnPlayFwd").disabled = true;
+      } else {
+        btn.classList.remove("recording");
+        dot.textContent = "⏺";
+        lbl.textContent = "Grabar Trayectoria";
+      }
+    }
+
+    function handleNotifications(event) {
+      const decoder = new TextDecoder();
+      rxBuffer += decoder.decode(event.target.value);
+      let idx;
+      while ((idx = rxBuffer.indexOf("\n")) >= 0) {
+        const line = rxBuffer.substring(0, idx).trim();
+        rxBuffer = rxBuffer.substring(idx + 1);
+        if (line.length > 0) parseLine(line);
+      }
+    }
+
+    function parseLine(line) {
+      if (line.startsWith("#")) {
+        logMsg(line);
+        if (line.startsWith("#REC_ON:")) {
+          recordedPoints = parseInt(line.split(":")[1]) || 1;
+          document.getElementById("trajStatus").textContent = `Grabando: ${recordedPoints} pts`;
+        } else if (line.startsWith("#WP_COUNT:")) {
+          recordedPoints = parseInt(line.split(":")[1]) || recordedPoints;
+          document.getElementById("trajStatus").textContent = `Grabando: ${recordedPoints} pts`;
+        } else if (line.startsWith("#REC_OFF:")) {
+          recordedPoints = parseInt(line.split(":")[1]) || 0;
+          const valid = recordedPoints >= 2;
+          document.getElementById("trajStatus").textContent = valid
+            ? `Ruta lista (${recordedPoints} pts)`
+            : "Ruta muy corta (<2 pts)";
+          document.getElementById("btnPlayBack").disabled = !valid;
+          document.getElementById("btnPlayFwd").disabled = !valid;
+        } else if (line.startsWith("#PATH_RUN:")) {
+          document.getElementById("trajStatus").textContent = "Ejecutando trayectoria PID...";
+        } else if (line === "#PATH_DONE") {
+          document.getElementById("trajStatus").textContent = `Destino alcanzado (${recordedPoints} pts)`;
+        }
+        return;
+      }
+
+      if (line.startsWith("ID,")) return;
+
+      const parts = line.split(",");
+      if (parts.length >= 6) {
+        const volt = parseFloat(parts[1]);
+        const ang  = parseFloat(parts[2]);
+        const pos  = parseFloat(parts[3]);
+        if (isNaN(volt) || isNaN(ang) || isNaN(pos)) return;
+
+        document.getElementById("valAng").textContent  = ang.toFixed(2) + "°";
+        document.getElementById("valPos").textContent  = pos.toFixed(1) + " cm";
+        document.getElementById("valVolt").textContent = volt.toFixed(2) + " V";
+
+        pushData(histAng, ang);
+        pushData(histPos, pos);
+        pushData(histVolt, volt);
+
+        drawChart("chartAng", histAng, "#60a5fa", 5.75, true, "lblRangeAng", "°");
+        drawChart("chartPos", histPos, "#34d399", 0.0, true, "lblRangePos", " cm");
+        drawChart("chartVolt", histVolt, "#fbbf24", 0.0, false, null, "V");
+      }
+    }
+
+    function pushData(arr, val) {
+      arr.push(val);
+      if (arr.length > MAX_PTS) arr.shift();
+    }
+
+    function drawChart(canvasId, data, color, refVal, autoScale, labelId, unit) {
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width = canvas.clientWidth * window.devicePixelRatio;
+      const h = canvas.height = canvas.clientHeight * window.devicePixelRatio;
+      ctx.clearRect(0, 0, w, h);
+      if (data.length < 2) return;
+
+      let minV = -8.0, maxV = 8.0;
+      if (autoScale) {
+        minV = Math.min(...data, refVal) - 0.5;
+        maxV = Math.max(...data, refVal) + 0.5;
+        if (labelId) {
+          document.getElementById(labelId).textContent = `${minV.toFixed(1)} a ${maxV.toFixed(1)}${unit}`;
+        }
+      }
+      const span = (maxV - minV) || 1;
+      const toY = v => h - ((v - minV) / span) * h;
+
+      // Línea de referencia
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, toY(refVal));
+      ctx.lineTo(w, toY(refVal));
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Curva en tiempo real
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2 * window.devicePixelRatio;
+      ctx.beginPath();
+      data.forEach((v, i) => {
+        const x = (i / (MAX_PTS - 1)) * w;
+        const y = toY(v);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
     }
   </script>
 </body>
